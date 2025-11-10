@@ -826,36 +826,6 @@
                             <input type="text" name="description" class="form-control" placeholder="What did you do?">
                           </div>
                         </div>
-                         <!-- Lunch Checkbox -->
-                        <div class="form-row">
-                          <div class="form-group col-md-12">
-                            <div class="custom-control custom-checkbox">
-                              <input type="checkbox" class="custom-control-input" id="hadLunch" name="had_lunch" onchange="toggleLunchSection()">
-                              <label class="custom-control-label" for="hadLunch">
-                                Did you have lunch?
-                              </label>
-                            </div>
-                          </div>
-                        </div>
-                        
-                        <!-- Lunch Time Section -->
-                        <div id="lunchSection" style="display:none; margin-top:15px; padding:15px; background-color:#fff3cd; border:1px solid #ffc107; border-radius:5px;">
-                          <h6><i class="fas fa-utensils mr-2"></i>Lunch Details</h6>
-                          <div class="form-row">
-                            <div class="form-group col-md-6">
-                              <label for="lunch_start">Lunch Start:</label>
-                              <input type="time" name="lunch_start" id="lunch_start" class="form-control" value="12:00">
-                              <small class="form-text text-muted">Must be between 10:00 AM - 2:00 PM</small>
-                            </div>
-                            <div class="form-group col-md-6">
-                              <label for="lunch_end">Lunch End:</label>
-                              <input type="time" name="lunch_end" id="lunch_end" class="form-control" value="12:30">
-                              <small class="form-text text-muted">Minimum 30 minutes</small>
-                            </div>
-                          </div>
-                        </div>
-                        
-                        <div class="form-row">
                         <button type="submit" class="btn btn-primary">
                           <i class="fas fa-plus-circle mr-1"></i> Add Time Entry
                         </button>
@@ -917,7 +887,6 @@
                         <th class="text-center">Date</th>
                         <th class="text-center">Time In</th>
                         <th class="text-center">Time Out</th>
-                        <th class="text-center">Lunch</th>
                         <th class="text-center">Hours</th>
                         <th>Description</th>
                         <th class="text-center">JL/JT Status</th>
@@ -1011,18 +980,6 @@
                               {{ entry.description }}
                             </span>
                           </td>
-                          <!-- NEW LUNCH CELL -->
-                          <td class="text-center" data-field="lunch">
-                            {% if entry.lunch_start and entry.lunch_end %}
-                              <span title="Lunch: {{ entry.lunch_start.strftime('%H:%M') }} - {{ entry.lunch_end.strftime('%H:%M') }}">
-                                🍴 {{ entry.lunch_hours|round(2) }}h
-                              </span>
-                            {% else %}
-                              <span class="text-muted">-</span>
-                            {% endif %}
-                          </td>
-                          
-                          <td class="text-center">{{ entry.hours_worked|round(2) }}</td>
                           <td class="text-center">
                             {% if is_adjustment %}
                               <span class="text-muted">N/A</span>
@@ -1160,22 +1117,6 @@
                       {% endif %}
                     </tbody>
                     
-                     <!-- NEW LUNCH EDIT FIELDS -->
-                          <td>
-                            <div class="d-flex flex-column">
-                              <input type="time" class="form-control form-control-sm mb-1" 
-                                     value="{% if entry.lunch_start %}{{ entry.lunch_start.strftime('%H:%M') }}{% endif %}" 
-                                     data-field="lunch_start" 
-                                     placeholder="Start">
-                              <input type="time" class="form-control form-control-sm" 
-                                     value="{% if entry.lunch_end %}{{ entry.lunch_end.strftime('%H:%M') }}{% endif %}" 
-                                     data-field="lunch_end" 
-                                     placeholder="End">
-                            </div>
-                          </td>
-                          
-                          <td class="text-center">{{ entry.hours_worked|round(2) }}</td>
-
                     <!-- Table Footer with Totals -->
                     {% if work_order.time_entries %}
                     <tfoot>
@@ -1731,83 +1672,56 @@
     });
     
     // Save time entry changes
-    // Save edited entry
     $(document).on('click', '.save-entry-btn', function() {
-      const entryId = $(this).data('entry-id');
-      const editRow = $(`.edit-row[data-entry-id="${entryId}"]`);
-      const viewRow = $(`.view-row[data-entry-id="${entryId}"]`);
+      // Get the edit row and entry ID
+      const editRow = $(this).closest('tr');
+      const entryId = editRow.data('entry-id');
+      const viewRow = $(`.editable-row[data-entry-id="${entryId}"]`);
       
-      // Get all field values including lunch
-      const engineer = editRow.find('[data-field="engineer"]').val();
-      const workDate = editRow.find('[data-field="work_date"]').val();
-      const timeIn = editRow.find('[data-field="time_in"]').val();
-      const timeOut = editRow.find('[data-field="time_out"]').val();
-      const lunchStart = editRow.find('[data-field="lunch_start"]').val();
-      const lunchEnd = editRow.find('[data-field="lunch_end"]').val();
-      const description = editRow.find('[data-field="description"]').val();
+      // Get form values
+      const engineer = editRow.find('input[name="engineer"]').val();
+      const workDate = editRow.find('input[name="work_date"]').val();
+      const timeIn = editRow.find('input[name="time_in"]').val();
+      const timeOut = editRow.find('input[name="time_out"]').val();
+      const description = editRow.find('input[name="description"]').val();
       
-      // Validate lunch if provided
-      if (lunchStart && lunchEnd) {
-        const lunchMinutes = calculateMinutesBetween(lunchStart, lunchEnd);
-        if (lunchMinutes < 30) {
-          alert('Lunch must be at least 30 minutes');
-          return;
-        }
-        
-        const lunchStartMinutes = timeToMinutes(lunchStart);
-        const lunchEndMinutes = timeToMinutes(lunchEnd);
-        const tenAM = 10 * 60;
-        const twoPM = 14 * 60;
-        
-        if (lunchStartMinutes < tenAM || lunchStartMinutes > twoPM || 
-            lunchEndMinutes < tenAM || lunchEndMinutes > twoPM) {
-          alert('Lunch must be between 10:00 AM and 2:00 PM');
-          return;
-        }
-      }
+      // Create data object for AJAX
+      const data = {
+        engineer: engineer,
+        work_date: workDate,
+        time_in: timeIn,
+        time_out: timeOut,
+        description: description
+      };
       
-      // Send AJAX request
+      // Send AJAX request to update the time entry
       $.ajax({
         url: `/time_entry/${entryId}/update`,
         type: 'POST',
         contentType: 'application/json',
-        data: JSON.stringify({
-          engineer: engineer,
-          work_date: workDate,
-          time_in: timeIn,
-          time_out: timeOut,
-          lunch_start: lunchStart || null,
-          lunch_end: lunchEnd || null,
-          description: description
-        }),
+        data: JSON.stringify(data),
         success: function(response) {
-          // Update view row
+          // Update view row with new values
           viewRow.find('[data-field="engineer"]').text(engineer);
           viewRow.find('[data-field="work_date"]').text(workDate);
           viewRow.find('[data-field="time_in"]').text(timeIn);
           viewRow.find('[data-field="time_out"]').text(timeOut);
           viewRow.find('[data-field="description"]').text(description);
           
-          // Update lunch display
-          if (lunchStart && lunchEnd) {
-            viewRow.find('[data-field="lunch"]').html(
-              `<span title="Lunch: ${lunchStart} - ${lunchEnd}">🍴 ${response.lunch_hours.toFixed(2)}h</span>`
-            );
-          } else {
-            viewRow.find('[data-field="lunch"]').html('<span class="text-muted">-</span>');
-          }
+          // Hide edit row
+          editRow.hide();
           
-          // Update hours
-          if (response.hours_worked) {
+          // Show view row
+          viewRow.show();
+          
+          // Show success message
+          showSaveConfirmation('Time entry updated successfully!');
+          
+          // Optionally update hours worked if returned in response
+          if (response && response.hours_worked) {
             viewRow.find('td:nth-child(6)').text(parseFloat(response.hours_worked).toFixed(2));
             editRow.find('td:nth-child(6)').text(parseFloat(response.hours_worked).toFixed(2));
           }
-          
-          // Hide edit row, show view row
-          editRow.hide();
-          viewRow.show();
-          
-          showSaveConfirmation('Time entry updated successfully!');
         },
         error: function(xhr) {
           const response = xhr.responseJSON;
@@ -2004,89 +1918,6 @@
     
     form.submit();
   }
-
-  // Lunch section toggle
-function toggleLunchSection() {
-  const checkbox = document.getElementById('hadLunch');
-  const section = document.getElementById('lunchSection');
-  section.style.display = checkbox.checked ? 'block' : 'none';
-}
-
-// Add indicators to time entries
-$(document).ready(function() {
-  $('.editable-row').each(function() {
-    const timeIn = $(this).find('[data-field="time_in"]').text();
-    const timeOut = $(this).find('[data-field="time_out"]').text();
-    const hoursWorked = parseFloat($(this).find('td:nth-child(6)').text());
-    
-    if (timeIn && timeOut) {
-      let indicators = '';
-      const inHour = parseInt(timeIn.split(':')[0]);
-      const outHour = parseInt(timeOut.split(':')[0]);
-      
-      // Night shift indicator
-      if (inHour >= 18 || inHour < 6 || outHour >= 18 || outHour < 6) {
-        indicators += ' <span title="Night Shift">🌙</span>';
-      }
-      
-      // Overtime indicator
-      if (hoursWorked > 8) {
-        indicators += ' <span title="Overtime">🕐</span>';
-      }
-      
-      if (indicators) {
-        $(this).find('[data-field="time_out"]').append(indicators);
-      }
-    }
-  });
-});
-
-// Helper functions for time calculations
-    function calculateMinutesBetween(time1, time2) {
-      const [h1, m1] = time1.split(':').map(Number);
-      const [h2, m2] = time2.split(':').map(Number);
-      let minutes1 = h1 * 60 + m1;
-      let minutes2 = h2 * 60 + m2;
-      if (minutes2 < minutes1) minutes2 += 24 * 60;
-      return minutes2 - minutes1;
-    }
-    
-    function timeToMinutes(time) {
-      const [h, m] = time.split(':').map(Number);
-      return h * 60 + m;
-    }
-    
-    // Add indicators to existing time entries on page load
-    $(document).ready(function() {
-      $('.view-row[data-entry-id]').each(function() {
-        const row = $(this);
-        const timeIn = row.find('[data-field="time_in"]').text().trim();
-        const timeOut = row.find('[data-field="time_out"]').text().trim();
-        const hoursCell = row.find('td:nth-child(6)');
-        const hours = parseFloat(hoursCell.text());
-        
-        if (timeIn && timeOut && hours) {
-          let indicators = '';
-          const inHour = parseInt(timeIn.split(':')[0]);
-          const outHour = parseInt(timeOut.split(':')[0]);
-          
-          // Night shift: 6 PM (18:00) to 6 AM (06:00)
-          if (inHour >= 18 || inHour < 6 || outHour >= 18 || outHour < 6) {
-            indicators += ' <span class="shift-indicator night-shift" title="Night Shift (6 PM - 6 AM)">🌙</span>';
-          }
-          
-          // Overtime: more than 8 hours
-          if (hours > 8) {
-            indicators += ' <span class="shift-indicator overtime" title="Overtime (over 8 hours)">🕐</span>';
-          }
-          
-          if (indicators) {
-            row.find('[data-field="time_out"]').append(indicators);
-          }
-        }
-      });
-    });
-
   </script>
 </body>
 </html>

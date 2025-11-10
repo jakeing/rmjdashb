@@ -319,9 +319,6 @@ class TimeEntry(db.Model):
     timestamp = db.Column(db.DateTime, default=datetime.utcnow)
     entered_on_jl = db.Column(db.Boolean, default=False)
     entered_on_jt = db.Column(db.Boolean, default=False)
-    lunch_start = db.Column(db.Time, nullable=True)
-    lunch_end = db.Column(db.Time, nullable=True)
-    lunch_hours = db.Column(db.Float, default=0.0)
     
     # Relationships
     task = db.relationship('ProjectTask', backref='time_entries', foreign_keys=[task_id])
@@ -585,34 +582,13 @@ def parse_time(time_str):
         return None
 
 
-def calculate_hours(date_obj, time_in, time_out, lunch_start=None, lunch_end=None):
-    """Calculate hours worked between time_in and time_out, accounting for lunch"""
+def calculate_hours(date_obj, time_in, time_out):
+    """Calculate hours worked between time_in and time_out"""
     dt_time_in = datetime.combine(date_obj, time_in)
     dt_time_out = datetime.combine(date_obj, time_out)
     if dt_time_out < dt_time_in:
         dt_time_out += timedelta(days=1)
-    
-    total_hours = (dt_time_out - dt_time_in).total_seconds() / 3600.0
-    
-    # Calculate lunch deduction if lunch times provided
-    lunch_hours = 0
-    if lunch_start and lunch_end:
-        dt_lunch_start = datetime.combine(date_obj, lunch_start)
-        dt_lunch_end = datetime.combine(date_obj, lunch_end)
-        if dt_lunch_end < dt_lunch_start:
-            dt_lunch_end += timedelta(days=1)
-        
-        # Check if lunch overlaps with work time
-        lunch_overlaps = dt_lunch_start < dt_time_out and dt_lunch_end > dt_time_in
-        
-        if lunch_overlaps:
-            # Calculate overlapping lunch time
-            overlap_start = max(dt_lunch_start, dt_time_in)
-            overlap_end = min(dt_lunch_end, dt_time_out)
-            lunch_hours = (overlap_end - overlap_start).total_seconds() / 3600.0
-            total_hours -= lunch_hours
-    
-    return total_hours, lunch_hours
+    return (dt_time_out - dt_time_in).total_seconds() / 3600.0
 
 
 def get_week_dates(year, week):
@@ -1661,10 +1637,6 @@ def add_time_inline(work_order_id):
     time_in_str = request.form.get('time_in')
     time_out_str = request.form.get('time_out')
     description = request.form.get('description')
-    # Get lunch information
-    had_lunch = request.form.get('had_lunch') == 'on'
-    lunch_start_str = request.form.get('lunch_start') if had_lunch else None
-    lunch_end_str = request.form.get('lunch_end') if had_lunch else None
 
     try:
         work_date = parse_date(work_date_str)
@@ -1672,27 +1644,10 @@ def add_time_inline(work_order_id):
         time_out = parse_time(time_out_str)
         if not all([work_date, time_in, time_out]):
             return "Invalid date or time format", 400
-        
-        # Parse lunch times
-        lunch_start = parse_time(lunch_start_str) if lunch_start_str else None
-        lunch_end = parse_time(lunch_end_str) if lunch_end_str else None
-        
-        # Validate lunch if provided
-        if lunch_start and lunch_end:
-            # Check 30 minute minimum
-            lunch_duration = calculate_hours(work_date, lunch_start, lunch_end)[0]
-            if lunch_duration < 0.5:
-                return "Lunch must be at least 30 minutes", 400
-            
-            # Check 10 AM - 2 PM window
-            if lunch_start < time_class(10, 0) or lunch_start > time_class(14, 0) or \
-               lunch_end < time_class(10, 0) or lunch_end > time_class(14, 0):
-                return "Lunch must be between 10:00 AM and 2:00 PM", 400
-        
     except Exception:
         return "Invalid date or time format", 400
 
-    hours_worked, lunch_hours = calculate_hours(work_date, time_in, time_out, lunch_start, lunch_end)
+    hours_worked = calculate_hours(work_date, time_in, time_out)
 
     new_entry = TimeEntry(
         work_order_id=work_order_id,
@@ -1701,10 +1656,7 @@ def add_time_inline(work_order_id):
         time_in=time_in,
         time_out=time_out,
         hours_worked=hours_worked,
-        description=description,
-        lunch_start=lunch_start,
-        lunch_end=lunch_end,
-        lunch_hours=lunch_hours
+        description=description
     )
     db.session.add(new_entry)
     db.session.commit()  # Commit to generate new_entry.id
@@ -1777,55 +1729,47 @@ def edit_time_entry(time_entry_id):
     """Edit an existing time entry"""
     entry = TimeEntry.query.get_or_404(time_entry_id)
     
-    # Check if entry is locked
+    # Check if entry is locked due to JL/JT checkboxes
     if entry.entered_on_jl or entry.entered_on_jt:
-        return "Cannot edit: Entry has been entered in accounting system", 403
+        flash("Cannot edit time entry: This entry has been entered into the accounting system (JL/JT checked).", "danger")
+        return redirect(url_for('work_order_detail', work_order_id=entry.work_order_id))
     
     if request.method == 'POST':
-        entry.engineer = request.form.get('engineer')
-        entry.work_date = parse_date(request.form.get('work_date'))
-        entry.time_in = parse_time(request.form.get('time_in'))
-        entry.time_out = parse_time(request.form.get('time_out'))
-        entry.description = request.form.get('description')
+        engineer = request.form.get('engineer')
+        work_date_str = request.form.get('work_date')
+        time_in_str = request.form.get('time_in')
+        time_out_str = request.form.get('time_out')
+        description = request.form.get('description')
         
-        # Handle lunch updates
-        had_lunch = request.form.get('had_lunch') == 'on'
-        if had_lunch:
-            lunch_start_str = request.form.get('lunch_start')
-            lunch_end_str = request.form.get('lunch_end')
-            entry.lunch_start = parse_time(lunch_start_str) if lunch_start_str else None
-            entry.lunch_end = parse_time(lunch_end_str) if lunch_end_str else None
+        try:
+            work_date = parse_date(work_date_str)
+            time_in = parse_time(time_in_str)
+            time_out = parse_time(time_out_str)
+            if not all([work_date, time_in, time_out]):
+                flash("Invalid date or time format", "danger")
+                return render_template('edit_time_entry.html', entry=entry)
+        except Exception as e:
+            flash(f"Invalid date or time format: {e}", "danger")
+            return render_template('edit_time_entry.html', entry=entry)
             
-            # Validate lunch
-            if entry.lunch_start and entry.lunch_end:
-                lunch_duration = calculate_hours(entry.work_date, entry.lunch_start, entry.lunch_end)[0]
-                if lunch_duration < 0.5:
-                    return "Lunch must be at least 30 minutes", 400
-                
-                if entry.lunch_start < time_class(10, 0) or entry.lunch_start > time_class(14, 0) or \
-                   entry.lunch_end < time_class(10, 0) or entry.lunch_end > time_class(14, 0):
-                    return "Lunch must be between 10:00 AM and 2:00 PM", 400
-        else:
-            entry.lunch_start = None
-            entry.lunch_end = None
-            entry.lunch_hours = 0.0
+        entry.engineer = engineer
+        entry.work_date = work_date
+        entry.time_in = time_in
+        entry.time_out = time_out
+        entry.description = description
+        entry.hours_worked = calculate_hours(work_date, time_in, time_out)
         
-        # Recalculate hours
-        entry.hours_worked, entry.lunch_hours = calculate_hours(
-            entry.work_date, 
-            entry.time_in, 
-            entry.time_out,
-            entry.lunch_start,
-            entry.lunch_end
+        # Log the edit
+        log_change(
+            session.get('user_id'),
+            "Edited TimeEntry",
+            "TimeEntry",
+            entry.id,
+            f"Edited time entry for engineer {entry.engineer}"
         )
         
         db.session.commit()
-        
-        # Log the edit
-        log_change(session.get('user_id'), "Edited TimeEntry", "TimeEntry", entry.id,
-                   f"Edited time entry for {entry.engineer} on {entry.work_date}")
-        db.session.commit()
-        
+        flash("Time entry updated successfully.", "success")
         return redirect(url_for('work_order_detail', work_order_id=entry.work_order_id))
     
     return render_template('edit_time_entry.html', entry=entry)
@@ -1938,71 +1882,50 @@ def export_time_entries_for_work_order(work_order_id):
 @app.route('/time_entry/<int:entry_id>/update', methods=['POST'])
 @login_required
 def update_time_entry_ajax(entry_id):
-    """Update a time entry via AJAX"""
+    """Update a time entry via AJAX request"""
+    entry = TimeEntry.query.get_or_404(entry_id)
+    
+    # Check if entry is locked due to JL/JT checkboxes
+    if entry.entered_on_jl or entry.entered_on_jt:
+        return jsonify({
+            'success': False,
+            'error': 'Cannot update time entry: This entry has been entered into the accounting system (JL/JT checked).'
+        }), 403
+    
+    data = request.get_json()
+    
     try:
-        entry = TimeEntry.query.get_or_404(entry_id)
+        entry.engineer = data.get('engineer')
+        entry.work_date = parse_date(data.get('work_date'))
+        entry.time_in = parse_time(data.get('time_in')) 
+        entry.time_out = parse_time(data.get('time_out'))
+        entry.description = data.get('description')
         
-        # Check if entry is locked
-        if entry.entered_on_jl or entry.entered_on_jt:
-            return jsonify({'error': 'Cannot edit: Entry locked in accounting system'}), 403
+        # Recalculate hours worked
+        entry.hours_worked = calculate_hours(entry.work_date, entry.time_in, entry.time_out)
         
-        data = request.get_json()
-        
-        # Update basic fields
-        if 'engineer' in data:
-            entry.engineer = data['engineer']
-        if 'work_date' in data:
-            entry.work_date = parse_date(data['work_date'])
-        if 'time_in' in data:
-            entry.time_in = parse_time(data['time_in'])
-        if 'time_out' in data:
-            entry.time_out = parse_time(data['time_out'])
-        if 'description' in data:
-            entry.description = data['description']
-        
-        # Handle lunch updates
-        if 'lunch_start' in data and 'lunch_end' in data:
-            if data['lunch_start'] and data['lunch_end']:
-                entry.lunch_start = parse_time(data['lunch_start'])
-                entry.lunch_end = parse_time(data['lunch_end'])
-                
-                # Validate lunch
-                lunch_duration = calculate_hours(entry.work_date, entry.lunch_start, entry.lunch_end)[0]
-                if lunch_duration < 0.5:
-                    return jsonify({'error': 'Lunch must be at least 30 minutes'}), 400
-                
-                if entry.lunch_start < time_class(10, 0) or entry.lunch_start > time_class(14, 0) or \
-                   entry.lunch_end < time_class(10, 0) or entry.lunch_end > time_class(14, 0):
-                    return jsonify({'error': 'Lunch must be between 10:00 AM and 2:00 PM'}), 400
-            else:
-                entry.lunch_start = None
-                entry.lunch_end = None
-                entry.lunch_hours = 0.0
-        
-        # Recalculate hours
-        entry.hours_worked, entry.lunch_hours = calculate_hours(
-            entry.work_date,
-            entry.time_in,
-            entry.time_out,
-            entry.lunch_start,
-            entry.lunch_end
+        # Log the update
+        log_change(
+            session.get('user_id'),
+            "Updated TimeEntry via AJAX",
+            "TimeEntry",
+            entry.id,
+            f"Updated time entry for engineer {entry.engineer}"
         )
         
         db.session.commit()
         
-        # Log the change
-        log_change(session.get('user_id'), "Updated TimeEntry", "TimeEntry", entry.id,
-                   f"Updated time entry for {entry.engineer}")
-        db.session.commit()
-        
         return jsonify({
             'success': True,
-            'hours_worked': entry.hours_worked,
-            'lunch_hours': entry.lunch_hours
+            'hours_worked': entry.hours_worked
         })
-        
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 400
+
+# Add this route to app.py in the TIME ENTRY ROUTES section
 
 @app.route('/workorder/<int:work_order_id>/add_time_adjustment', methods=['POST'])
 @login_required
@@ -2113,37 +2036,16 @@ def new_timesheet():
                 time_out_str = request.form.get(f'time_out_{i}')
                 description = request.form.get(f'description_{i}')
                 
-                # Get lunch information
-                had_lunch = request.form.get(f'had_lunch_{i}') == 'on'
-                lunch_start_str = request.form.get(f'lunch_start_{i}') if had_lunch else None
-                lunch_end_str = request.form.get(f'lunch_end_{i}') if had_lunch else None
-                
                 try:
                     work_date = parse_date(work_date_str)
                     time_in = parse_time(time_in_str)
                     time_out = parse_time(time_out_str)
                     if not all([work_date, time_in, time_out]):
                         continue
-                    
-                    # Parse lunch times
-                    lunch_start = parse_time(lunch_start_str) if lunch_start_str else None
-                    lunch_end = parse_time(lunch_end_str) if lunch_end_str else None
-                    
-                    # Validate lunch if provided
-                    if lunch_start and lunch_end:
-                        lunch_duration = calculate_hours(work_date, lunch_start, lunch_end)[0]
-                        if lunch_duration < 0.5:
-                            continue  # Skip invalid entries
-                        
-                        if lunch_start < time_class(10, 0) or lunch_start > time_class(14, 0) or \
-                           lunch_end < time_class(10, 0) or lunch_end > time_class(14, 0):
-                            continue  # Skip invalid entries
-                    
                 except Exception:
                     continue
 
-                hours_worked, lunch_hours = calculate_hours(work_date, time_in, time_out, lunch_start, lunch_end)
-                
+                hours_worked = calculate_hours(work_date, time_in, time_out)
                 new_entry = TimeEntry(
                     work_order_id=int(work_order_id),
                     engineer=engineer,
@@ -2151,10 +2053,7 @@ def new_timesheet():
                     time_in=time_in,
                     time_out=time_out,
                     hours_worked=hours_worked,
-                    description=description,
-                    lunch_start=lunch_start,
-                    lunch_end=lunch_end,
-                    lunch_hours=lunch_hours
+                    description=description
                 )
                 db.session.add(new_entry)
                 entries_created += 1
@@ -4549,44 +4448,7 @@ def get_work_order_time_entries(work_order_id):
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-@app.route('/api/check_daily_hours', methods=['GET'])
-@login_required
-def check_daily_hours():
-    """Check if engineer has lunch entered for the day"""
-    engineer_user_id = request.args.get('engineer_user')
-    work_date_str = request.args.get('work_date')
-    current_hours = float(request.args.get('current_hours', 0))
-    has_lunch = request.args.get('has_lunch', 'false').lower() == 'true'
-    
-    try:
-        work_date = parse_date(work_date_str)
-        engineer_user = User.query.get(int(engineer_user_id))
-        engineer_name = get_engineer_name(engineer_user.username)
-        
-        # Get all time entries for this engineer on this date
-        entries = TimeEntry.query.filter_by(
-            engineer=engineer_name,
-            work_date=work_date
-        ).all()
-        
-        # Calculate total hours for the day
-        total_hours = sum(entry.hours_worked for entry in entries) + current_hours
-        
-        # Check if any entry has lunch
-        has_lunch_entry = has_lunch or any(entry.lunch_hours > 0 for entry in entries)
-        
-        # If working more than 6 hours and no lunch, return error
-        if total_hours > 6 and not has_lunch_entry:
-            return jsonify({
-                'valid': False,
-                'message': f'You are entering {total_hours:.2f} hours for this date. You must include a lunch break when working more than 6 hours.'
-            })
-        
-        return jsonify({'valid': True})
-        
-    except Exception as e:
-        return jsonify({'valid': True})  # Allow on error
-    
+
 # =============================================================================
 # CONTEXT PROCESSORS
 # =============================================================================

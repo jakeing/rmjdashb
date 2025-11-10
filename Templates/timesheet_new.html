@@ -190,26 +190,6 @@
     .form-section {
       margin-bottom: 1rem;
     }
-
-    /* Lunch tracking styles */
-    .lunch-section {
-      display: none;
-      margin-top: 10px;
-      padding: 12px;
-      background-color: #fff3cd;
-      border: 1px solid #ffc107;
-      border-radius: 5px;
-    }
-    
-    .lunch-section.show {
-      display: block;
-    }
-    
-    .lunch-checkbox-container {
-      margin-top: 8px;
-      margin-bottom: 8px;
-    }
-
   </style>
 </head>
 <body>
@@ -372,46 +352,7 @@
               <div id="hours-calculation-{{ i }}" class="hours-calculation">
                 <i class="fas fa-calculator mr-1"></i> <strong>Hours: <span class="hours-value">0.00</span></strong>
               </div>
-              <div id="hours-calculation-{{ i }}" class="hours-calculation">
-                  <i class="fas fa-calculator mr-1"></i> <strong>Hours: <span class="hours-value">0.00</span></strong>
-                </div>
-                
-                <!-- NEW LUNCH CHECKBOX -->
-                <div class="lunch-checkbox-container">
-                  <div class="custom-control custom-checkbox">
-                    <input type="checkbox" class="custom-control-input" id="hadLunch_{{ i }}" name="had_lunch_{{ i }}" onchange="toggleLunchSection({{ i }})">
-                    <label class="custom-control-label" for="hadLunch_{{ i }}">
-                      Did you have lunch?
-                    </label>
-                  </div>
-                </div>
-                
-                <!-- NEW LUNCH TIME SECTION -->
-                <div id="lunchSection_{{ i }}" class="lunch-section">
-                  <h6><i class="fas fa-utensils mr-2"></i>Lunch Details</h6>
-                  <div class="row">
-                    <div class="col-md-6">
-                      <div class="form-group">
-                        <label for="lunch_start_{{ i }}">Lunch Start:</label>
-                        <input type="time" name="lunch_start_{{ i }}" id="lunch_start_{{ i }}" class="form-control" value="12:00">
-                        <small class="form-text text-muted">Must be between 10:00 AM - 2:00 PM</small>
-                      </div>
-                    </div>
-                    <div class="col-md-6">
-                      <div class="form-group">
-                        <label for="lunch_end_{{ i }}">Lunch End:</label>
-                        <input type="time" name="lunch_end_{{ i }}" id="lunch_end_{{ i }}" class="form-control" value="12:30">
-                        <small class="form-text text-muted">Minimum 30 minutes</small>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                
-                <div class="form-group">
-                  <label for="description_{{ i }}">Description:</label>
-                  <textarea name="description_{{ i }}" id="description_{{ i }}" class="form-control" rows="2" placeholder="Describe what you did"></textarea>
-                </div>
-
+              
               <div class="form-group">
                 <label for="description_{{ i }}">Description:</label>
                 <textarea name="description_{{ i }}" id="description_{{ i }}" class="form-control" rows="2" placeholder="Describe what you did"></textarea>
@@ -594,33 +535,6 @@
         }
       });
     });
-
-    // NEW: Lunch section toggle function
-    function toggleLunchSection(entryId) {
-      const checkbox = document.getElementById('hadLunch_' + entryId);
-      const section = document.getElementById('lunchSection_' + entryId);
-      if (checkbox && section) {
-        section.style.display = checkbox.checked ? 'block' : 'none';
-      }
-    }
-    
-    // NEW: Helper functions for time calculations
-    function calculateMinutesBetween(time1, time2) {
-      if (!time1 || !time2) return 0;
-      const [h1, m1] = time1.split(':').map(Number);
-      const [h2, m2] = time2.split(':').map(Number);
-      let minutes1 = h1 * 60 + m1;
-      let minutes2 = h2 * 60 + m2;
-      if (minutes2 < minutes1) minutes2 += 24 * 60;
-      return minutes2 - minutes1;
-    }
-    
-    function timeToMinutes(time) {
-      if (!time) return 0;
-      const [h, m] = time.split(':').map(Number);
-      return h * 60 + m;
-    }
-
   </script>
 </body>
 </html>
